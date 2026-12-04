@@ -15,6 +15,7 @@ boot_splash/use_filter=true
 
 [autoload]
 
+ToccoTesto="*res://scripts/tocco_testo.gd"
 Dati="*res://scripts/data/dati.gd"
 Immagini="*res://scripts/data/immagini.gd"
 Carte="*res://scripts/data/carte.gd"
