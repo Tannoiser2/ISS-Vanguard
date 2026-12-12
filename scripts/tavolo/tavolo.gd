@@ -400,22 +400,35 @@ func seleziona(p: Pezzo) -> void:
 	if p:
 		p.evidenzia(true, Tema.AMBRA)
 
-var _tocco := Tocco.new()
+var _tocco := ToccoMappa.new()
 
 func _unhandled_input(e: InputEvent) -> void:
 	if not input_attivo or camera == null:
 		return
+	# dita (iPad): un dito resta al mouse simulato (sposta il tavolo, trascina i pezzi, tocco = clic);
+	# due dita pizzicano, ruotano come le dita, spostano e, salendo o scendendo insieme, inclinano la vista.
+	# Dopo un gesto a due dita il dito rimasto non muove niente finché non si alzano tutte le dita.
 	if e is InputEventScreenTouch or e is InputEventScreenDrag:
 		var g := _tocco.evento(e)
-		if g.has("zoom"):
+		if e is InputEventScreenTouch and e.pressed and g["dita"] == 2:
+			# inizia un gesto a due dita: si interrompe quello che stava facendo il primo dito
+			if _trascina:
+				_rilascia(_ultimo_mouse)
+			_premuto_su = null
+			_pan = false
+			_orbita = false
+		if g["dita"] >= 2:
 			if absf(g["zoom"] - 1.0) > 0.001:
 				_zoom_verso(g["centro"], 1.0 / g["zoom"])
-			_cam_y += rad_to_deg(g["ruota"])
+			_cam_y += rad_to_deg(g["ruota"])     # il tavolo gira come le dita
+			_cam_p += g["inclina"] * 0.23         # due dita che salgono: vista più radente (0.004 rad per pixel)
+			_aggiorna_camera()
 			_cam_t += _punto_piano(g["centro"] - g["sposta"]) - _punto_piano(g["centro"])
 			_cam_t.y = 0.0
 			_aggiorna_camera()
 		return
-	if _tocco.attivo() and (e is InputEventMouseButton or e is InputEventMouseMotion):
+	# mouse simulato dal dito durante e dopo un gesto a due dita (fino a quando si alzano tutte le dita): si ignora
+	if ToccoMappa.mouse_finto(e) and _tocco._multiplo:
 		return
 	if e is InputEventMouseButton:
 		_tasto_mouse(e)

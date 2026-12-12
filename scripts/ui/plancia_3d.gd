@@ -1248,30 +1248,34 @@ func _hover(n: int) -> void:
 		aggiorna()
 	_vpc.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if n >= 0 else Control.CURSOR_ARROW
 
-var _tocco := Tocco.new()
+var _tocco := ToccoMappa.new()
 
 func _input_vista(e: InputEvent) -> void:
-	# due dita (iPad): pizzico = zoom, rotazione = gira la vista, scorrimento = sposta
-	if e is InputEventScreenTouch or e is InputEventScreenDrag:
-		var g := _tocco.evento(e)
-		if g.has("inizio"):
-			_premuto = false
-			_pan = false
-			_orbita = false
-		elif g.has("zoom"):
+	# dita (iPad): un dito sposta, due dita pizzicano, ruotano come le dita e, salendo o scendendo insieme,
+	# inclinano la vista; dopo un gesto a due dita il dito rimasto non sposta finché non si alzano tutte
+	var g := _tocco.evento(e)
+	if not g.is_empty():
+		if g["clic"]:
+			var nc := settore_in(g["centro"])
+			if nc >= 0:
+				cliccato.emit(nc)
+		if g["dita"] >= 2 or g["sposta"] != Vector2.ZERO:
 			if _tw_cam:
 				_tw_cam.kill()
 			if absf(g["zoom"] - 1.0) > 0.001:
 				_zoom(g["centro"], 1.0 / g["zoom"])
-			if g["sposta"].length() > 0.0:
+			_cam_y += rad_to_deg(g["ruota"])     # la mappa gira come le dita
+			_cam_p += g["inclina"] * 0.23         # due dita che salgono: vista più radente (0.004 rad per pixel)
+			_aggiorna_camera()
+			if g["sposta"] != Vector2.ZERO:
 				var a2 := _punto_piano(g["centro"] - g["sposta"])
 				var b2 := _punto_piano(g["centro"])
 				_cam_t += a2 - b2
-			_cam_y += rad_to_deg(g["ruota"])
-			_aggiorna_camera()
+				_aggiorna_camera()
 		_vpc.accept_event()
 		return
-	if _tocco.attivo() and (e is InputEventMouseButton or e is InputEventMouseMotion):
+	# eventi del mouse simulati dal tocco: il tocco è già gestito sopra
+	if ToccoMappa.mouse_finto(e):
 		_vpc.accept_event()
 		return
 	if e is InputEventMouseButton:
