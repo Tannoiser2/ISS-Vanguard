@@ -256,6 +256,8 @@ func _run() -> void:
 	for t in Esplorazione.TIPI_SCOPERTA:
 		ind_prima += (e.s["indizi"][t] as Array).size()
 	var sc_prima: int = e.s["scoperte"].size()
+	# i segnalini Indizio con bonus (+1 Carica, +1 Carta) cambierebbero Cariche e mano: qui si tolgono dal sacchetto
+	e.s["sacchetto"] = (e.s["sacchetto"] as Array).filter(func(t): return not t.get("carica", false) and not t.get("carta", false))
 	mis._gioca_reparto(0, "carte/rank_i_science/8422.webp")
 	await chiudi()
 	var ind_dopo := 0

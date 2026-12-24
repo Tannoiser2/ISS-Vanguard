@@ -72,7 +72,7 @@ func _ready() -> void:
 		b.custom_minimum_size = Vector2(40, 36)
 		h.add_child(b)
 	var aiuto := Label.new()
-	aiuto.text = "Sinistro: scegli / trascina   Destro: ruota   Rotellina: zoom"
+	aiuto.text = "Un dito: scegli e trascina   Due dita: zoom, ruota, inclina" if DisplayServer.is_touchscreen_available() else "Sinistro: scegli / trascina   Destro: ruota   Rotellina: zoom"
 	aiuto.add_theme_font_size_override("font_size", 12)
 	aiuto.add_theme_color_override("font_color", Color(0.62, 0.73, 0.84, 0.8))
 	aiuto.add_theme_color_override("font_outline_color", Color.BLACK)
@@ -98,12 +98,13 @@ func _ambiente() -> void:
 	env.ambient_light_energy = 0.32
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	env.glow_enabled = true
-	env.glow_intensity = 0.35
+	env.glow_intensity = 0.2
+	env.glow_hdr_threshold = 1.2
 	we.environment = env
 	_mondo.add_child(we)
 	var sole := DirectionalLight3D.new()
 	sole.rotation_degrees = Vector3(-58, 30, 0)
-	sole.light_energy = 0.62
+	sole.light_energy = 0.55
 	sole.shadow_enabled = true
 	sole.directional_shadow_max_distance = 80
 	_mondo.add_child(sole)
@@ -589,7 +590,11 @@ func _miniatura(m: Dictionary) -> Node3D:
 		var tp := "res://assets/modelli/%s.png" % str(sez.get("modello", "capitano"))
 		if ResourceLoader.exists(tp):
 			mt.albedo_texture = load(tp)
-		mt.roughness = 0.55
+		mt.roughness = 0.7
+		# le miniature prendono il colore del Reparto e restano più scure: così non si "bruciano" in bianco
+		# sotto la luce e si distinguono fra loro anche dall'alto
+		var tinta := col.lerp(Color(0.72, 0.74, 0.78), 0.4)
+		mt.albedo_color = Color(tinta.r * 0.8, tinta.g * 0.8, tinta.b * 0.8)
 		mi.material_override = mt
 		# i modelli sono esportati con l'asse Z verso l'alto: si raddrizzano
 		var aabb := mesh.get_aabb()
@@ -1172,6 +1177,21 @@ func vista_iniziale(anima := false) -> void:
 	var minacce: bool = mis != null and not (mis.esp.s.get("minacce", []) as Array).is_empty()
 	_vai(Vector3(0, 0, D * (-0.06 if minacce else 0.04)), maxf(W, D * 2.0) * (1.06 if minacce else 0.98), 62.0, 0.0, anima)
 
+## Larghezza (in punti) coperta a destra da una colonna: la vista si adatta con una breve animazione.
+var _spazio_dx := 0.0
+var _tw_spazio: Tween
+
+func spazio_destra(px: float) -> void:
+	if is_equal_approx(px, _spazio_dx) and _tw_spazio == null:
+		return
+	if _tw_spazio:
+		_tw_spazio.kill()
+	_tw_spazio = create_tween()
+	_tw_spazio.tween_method(func(v: float):
+		_spazio_dx = v
+		_aggiorna_camera(), _spazio_dx, px, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_tw_spazio.finished.connect(func(): _tw_spazio = null)
+
 func _ruota(gradi: float) -> void:
 	_vai(_cam_t, _cam_d, _cam_p, _cam_y + gradi, true)
 
@@ -1214,8 +1234,14 @@ func _aggiorna_camera() -> void:
 	_cam_t.x = clampf(_cam_t.x, -W * 0.6, W * 0.6)
 	_cam_t.z = clampf(_cam_t.z, -D * 0.6, D * 0.6)
 	var dir := Vector3(0, 0, 1).rotated(Vector3.RIGHT, -deg_to_rad(_cam_p)).rotated(Vector3.UP, deg_to_rad(_cam_y))
-	camera.position = _cam_t + dir * _cam_d
+	# con una colonna aperta a destra (Prova, cassetto, Logbook) la plancia si sposta e si allontana quel
+	# tanto che basta per restare tutta visibile nello spazio libero
+	var largo := maxf(1.0, size.x)
+	var fraz := clampf(_spazio_dx / largo, 0.0, 0.6)
+	var d_eff := _cam_d * minf(1.0 / (1.0 - fraz), 1.7)
+	camera.position = _cam_t + dir * d_eff
 	camera.look_at(_cam_t, Vector3.UP)
+	camera.h_offset = fraz * d_eff * tan(deg_to_rad(camera.fov) / 2.0) * (largo / maxf(1.0, size.y))
 	# da lontano i nomi sopra le pedine si nascondono (restano numeri e annotazioni dei settori)
 	var vicini := _cam_d < 16.0
 	if vicini != _nomi_visibili and is_inside_tree():

@@ -24,7 +24,29 @@ var testo_grassetto_corsivo: FontFile
 var mono: FontFile
 var tema: Theme
 
+## Ingrandimento dell'interfaccia sugli schermi più "alti" del 16:9 (iPad, 4:3, 16:10): lo spazio in più
+## in verticale si usa per rendere tutto più grande (testi, carte, pulsanti), invece di lasciarlo vuoto.
+## L'area logica resta sempre alta 1080 e larga almeno 1440.
+const LARGHEZZA_MINIMA := 1440.0
+var ingrandimento := 1.0
+
+func _adatta_schermo() -> void:
+	var w := get_tree().root
+	var dim := Vector2(w.size)
+	if dim.x < 16 or dim.y < 16:
+		return
+	var base := Vector2(w.content_scale_size) if w.content_scale_size != Vector2i.ZERO else Vector2(1920, 1080)
+	var s: float = min(dim.x / base.x, dim.y / base.y)
+	var logica := dim / s
+	var f: float = clamp(min(logica.y / base.y, logica.x / LARGHEZZA_MINIMA), 1.0, base.x / LARGHEZZA_MINIMA)
+	f = snappedf(f, 0.01)
+	if not is_equal_approx(f, w.content_scale_factor):
+		ingrandimento = f
+		w.content_scale_factor = f
+
 func _ready() -> void:
+	get_tree().root.size_changed.connect(_adatta_schermo)
+	_adatta_schermo.call_deferred()
 	# simboli (frecce, spunte, stelle…) che Exo 2 e Orbitron non hanno: senza questa riserva nel browser e
 	# su iPad compaiono come quadratini. È un estratto di DejaVu Sans con i soli simboli usati dal gioco.
 	var simboli: Array = []

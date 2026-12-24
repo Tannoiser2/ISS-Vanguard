@@ -82,16 +82,23 @@ void fragment(){
 	# campagne salvate
 	var dx := PanelContainer.new()
 	dx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	dx.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	dx.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	dx.custom_minimum_size = Vector2(0, 300)
 	h.add_child(dx)
 	var dv := VBoxContainer.new()
 	dv.add_theme_constant_override("separation", 10)
 	dx.add_child(dv)
 	dv.add_child(Tema.etichetta("CAMPAGNE SALVATE SU QUESTO DISPOSITIVO", 15, Tema.CIANO))
+	# l'elenco può essere lungo: scorre dentro il riquadro invece di uscire dallo schermo
+	var sl := ScrollContainer.new()
+	sl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sl.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	dv.add_child(sl)
 	_lista = VBoxContainer.new()
+	_lista.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lista.add_theme_constant_override("separation", 6)
-	dv.add_child(_lista)
+	sl.add_child(_lista)
 	_aggiorna_lista()
 
 func _spazio(hh: int) -> Control:
@@ -123,8 +130,13 @@ func _aggiorna_lista() -> void:
 				inizia.emit(), 16)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		# il nome si accorcia se non c'è posto: i pulsanti a destra (scarica, copie, elimina) restano visibili
+		b.clip_text = true
+		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		b.custom_minimum_size = Vector2(200, 0)
 		var data := Time.get_datetime_string_from_unix_time(int(x["aggiornata"]) + _fuso(), true).substr(0, 16)
-		b.text = "%s   ·   %s   ·   %s   ·   %s" % [x["nome"], Dati.CAMPAGNE.get(x["camp"], {}).get("nome", ""), x["codice"], data]
+		b.text = "%s  ·  %s  ·  %s  ·  %s" % [x["nome"], Dati.CAMPAGNE.get(x["camp"], {}).get("nome", ""), x["codice"], data]
+		b.tooltip_text = b.text
 		r.add_child(b)
 		var sc := Tema.pulsante("SCARICA", func(): _scarica(str(x["codice"]), str(x["nome"])), 14)
 		sc.tooltip_text = "Scarica il salvataggio in un file (copia di sicurezza)"

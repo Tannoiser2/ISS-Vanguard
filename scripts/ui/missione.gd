@@ -30,6 +30,8 @@ var _widget := {}          # n settore -> {"box", "img", "crew", "info"}
 var _info: RichTextLabel
 var _pannello: VBoxContainer
 var _logbook: PannelloLogbook
+var _mano_box: HBoxContainer
+const LARGHEZZA_CARTA_MANO := 112.0
 var _toast: Label
 var _toast_tw: Tween
 var _schede := {}
@@ -98,6 +100,17 @@ func _ready() -> void:
 	add_child(_traccia_turno())
 	_imposta_vista(vista_3d())
 	add_child(_barra_turno())
+	# la mano del Membro di turno: le carte vere, sopra la barra (clic: ingrandisci, gioca o scarta)
+	_mano_box = HBoxContainer.new()
+	_mano_box.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_mano_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_mano_box.offset_left = 10
+	_mano_box.offset_bottom = -ALTO_BARRA - 8
+	_mano_box.offset_top = -ALTO_BARRA - 8
+	_mano_box.alignment = BoxContainer.ALIGNMENT_BEGIN
+	_mano_box.add_theme_constant_override("separation", 8)
+	_mano_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_mano_box)
 	add_child(_cassetto())
 	# Logbook sopra a tutto, a destra
 	_logbook = PannelloLogbook.new()
@@ -478,6 +491,24 @@ func _voce_menu(id: int) -> void:
 
 # ------------------------------------------------------------------ barra del turno in basso
 
+## Spazio coperto a destra da cassetto, Logbook o colonna della Prova: la plancia 3D si adatta.
+var _spazio_dx_visto := -1.0
+
+func _process(_delta: float) -> void:
+	if _p3d == null or not is_instance_valid(_p3d):
+		return
+	var px := 0.0
+	if _cassetto_box != null and _cassetto_box.visible:
+		px = maxf(px, size.x - _cassetto_box.position.x)
+	if _logbook != null and _logbook.visible:
+		px = maxf(px, size.x - _logbook.position.x)
+	for c in get_children():
+		if c is FinestraProva and not c.is_queued_for_deletion():
+			px = maxf(px, float(FinestraProva.LARGO) + 12.0)
+	if not is_equal_approx(px, _spazio_dx_visto):
+		_spazio_dx_visto = px
+		_p3d.spazio_destra(px)
+
 func _barra_turno() -> Control:
 	var barra := PanelContainer.new()
 	barra.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -491,7 +522,10 @@ func _barra_turno() -> Control:
 	h.add_child(_membro_box)
 	h.add_child(VSeparator.new())
 	_passo = Tema.testo_ricco(17)
-	_passo.fit_content = true
+	# niente larghezza minima: se la riga non ci sta si accorcia lei, non spariscono i pulsanti delle azioni
+	_passo.fit_content = false
+	_passo.custom_minimum_size = Vector2(120, 26)
+	_passo.clip_contents = true
 	_passo.scroll_active = false
 	_passo.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_passo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -560,25 +594,36 @@ func _aggiorna_membro() -> void:
 	var mano := HBoxContainer.new()
 	mano.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	mano.add_theme_constant_override("separation", 4)
+	# le carte in mano e l'attrezzatura sono carte vere sopra la barra: si clicca la carta per usarla
+	for c in _mano_box.get_children():
+		c.queue_free()
+	var n_carte: int = m["mano"].size() + (m.get("attrezzatura", []) as Array).size()
+	var larg_c: float = clampf(820.0 / maxf(1.0, float(n_carte)) - 8.0, 64.0, LARGHEZZA_CARTA_MANO)
 	for c in m["mano"]:
 		var carta := Carte.per_file(str(c))
 		var cc: String = str(c)
-		var b := Tema.pulsante(Carte.titolo(carta), func(): _carta_in_mano(att, cc), 11)
-		b.tooltip_text = Carte.t(carta.get("effetto", ""))
-		mano.add_child(b)
-	# attrezzatura e abilità del Membro
+		var cv := CartaVisiva.nuova(cc, larg_c, CartaVisiva.rapporto_di(cc))
+		cv.didascalia = "%s — %s" % [Carte.titolo(carta), Carte.t(carta.get("effetto", ""))]
+		cv.size_flags_vertical = Control.SIZE_SHRINK_END
+		cv.ingrandisci.connect(func(): _carta_in_mano(att, cc))
+		_mano_box.add_child(cv)
 	for e in m.get("attrezzatura", []):
 		var ee := str(e)
 		var ce := Carte.per_id(ee)
-		var be := Tema.pulsante("⚙ " + Carte.titolo(ce), func(): _usa_attrezzatura(att, ee), 11)
-		be.tooltip_text = Carte.t(ce.get("effetto", ""))
-		mano.add_child(be)
+		var fe := str(ce.get("file", ""))
+		var cve := CartaVisiva.nuova(fe, larg_c, CartaVisiva.rapporto_di(fe))
+		cve.didascalia = "%s — %s" % [Carte.titolo(ce), Carte.t(ce.get("effetto", ""))]
+		cve.size_flags_vertical = Control.SIZE_SHRINK_END
+		cve.ingrandisci.connect(func(): _usa_attrezzatura(att, ee))
+		_mano_box.add_child(cve)
 	var cm := Carte.per_file(str(m.get("file", "")))
 	var ab = cm.get("abilita", {})
 	if ab is Dictionary and not ab.is_empty():
-		var ba := Tema.pulsante("★ %s (%d)" % [str(ab.get("nome", "ABILITÀ")), int(m["cariche"])], func(): _usa_abilita(att), 11)
+		var ba := Tema.pulsante("★ %s (%d)" % [str(ab.get("nome", "ABILITÀ")), int(m["cariche"])], func(): _usa_abilita(att), 12)
 		ba.tooltip_text = Carte.t(ab) + "\nCariche: %d" % int(m["cariche"])
-		mano.add_child(ba)
+		# l'abilità sta accanto alle carte in mano (sopra la barra), così la barra resta libera per le azioni
+		ba.size_flags_vertical = Control.SIZE_SHRINK_END
+		_mano_box.add_child(ba)
 	_membro_box.add_child(mano)
 
 func _aggiorna_passo() -> void:
@@ -653,6 +698,11 @@ func _aggiorna_passo() -> void:
 	_azioni_box.add_child(fine)
 
 func _bottone_azione(t: String, cb: Callable, tip: String, primario := false) -> void:
+	# su schermi stretti (iPad) le etichette più lunghe si accorciano: tutti i pulsanti restano visibili
+	if size.x < 1700:
+		t = {"◆ AZIONE SPECIALE": "◆ SPECIALE", "PREPARAZIONE": "PREPARA"}.get(t, t)
+		if t.begins_with("◆ ") and t.length() > 16:
+			t = t.left(15) + "…"
 	var b := Tema.pulsante_primario(t, cb, 15) if primario else Tema.pulsante(t, cb, 15)
 	b.tooltip_text = tip
 	b.custom_minimum_size = Vector2(0, 46)

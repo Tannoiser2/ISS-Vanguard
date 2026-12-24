@@ -56,15 +56,15 @@ func _ready() -> void:
 	_passi_box.add_theme_constant_override("separation", 2)
 	lp.add_child(_passi_box)
 	# passo corrente al centro
-	var cc := CenterContainer.new()
-	cc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	corpo.add_child(cc)
+	# il passo occupa tutto lo spazio a destra dell'elenco (niente fascia centrale con i bordi vuoti)
 	var pc := PanelContainer.new()
-	pc.custom_minimum_size = Vector2(1380, 0)
+	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	pc.add_theme_stylebox_override("panel", Tema.box(Color(0.025, 0.055, 0.11, 0.95), Tema.CIANO_SCURO, 1, 8, 16))
-	cc.add_child(pc)
+	corpo.add_child(pc)
 	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(1350, 900)
+	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	pc.add_child(sc)
 	_corpo = VBoxContainer.new()
@@ -158,7 +158,10 @@ func _hud() -> Control:
 	barra.add_child(h)
 	h.add_child(Tema.etichetta("NAVE", 17, Tema.TESTO, true))
 	_info = Tema.testo_ricco(15)
-	_info.fit_content = true
+	# niente larghezza minima: su schermi stretti il riepilogo si accorcia e i pulsanti restano tutti visibili
+	_info.fit_content = false
+	_info.custom_minimum_size = Vector2(200, 24)
+	_info.clip_contents = true
 	_info.scroll_active = false
 	_info.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1719,6 +1722,9 @@ func _passo_partenza() -> void:
 			(e.get("scoperte", []) as Array).size(), ", ".join((e.get("eccezionali", []) as Array).map(func(x): return str(x))) if not (e.get("eccezionali", []) as Array).is_empty() else "nessuna"], 16)
 		_fila_reduci(e)
 	var cb := CheckBox.new()
+	cb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cb.custom_minimum_size = Vector2(320, 0)
+	cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cb.text = "La carta Grado Superiore è stata completata (girata) durante l'esplorazione  [dall'esplorazione: %s]" % ("sì" if bool(e.get("grado_girato", false)) else "no")
 	cb.tooltip_text = "Impostata dai dati dell'esplorazione conclusa; correggi solo se serve."
 	cb.button_pressed = bool(e.get("grado_girato", false))
@@ -1745,6 +1751,9 @@ func _passo_attracco() -> void:
 	var missioni: Array = e.get("missioni_rimaste", [])
 	_sezione("1. Missione fallita?")
 	var cb := CheckBox.new()
+	cb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cb.custom_minimum_size = Vector2(320, 0)
+	cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var fallita: bool = e.get("missione_fallita", false)
 	var da_esp := "gettone Missione Fallita" if fallita else ("%d Missioni rimaste" % missioni.size() if not missioni.is_empty() else "nessuna Missione rimasta")
 	cb.text = "C'è ancora una carta Missione sulla plancia (o il segnalino Missione fallita): si abbassa il Morale  [dall'esplorazione: %s]" % da_esp
@@ -1757,6 +1766,9 @@ func _passo_attracco() -> void:
 	var lander_ora := str(nave.s.get("lander_scelto", ""))
 	if e.get("lander_danneggiato", false) and not e.get("danno_applicato", false) and lander_ora.to_upper() != "SPACE RANGER":
 		cbd = CheckBox.new()
+		cbd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cbd.custom_minimum_size = Vector2(320, 0)
+		cbd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cbd.text = "Il Lander %s torna danneggiato: nell'Hangar si gira sul lato Danneggiato  [dall'esplorazione]" % lander_ora
 		cbd.button_pressed = true
 		_corpo.add_child(cbd)

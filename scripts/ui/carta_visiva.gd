@@ -59,7 +59,7 @@ func _ready() -> void:
 	_cornice.add_theme_stylebox_override("panel", _sb)
 	_cornice.mouse_filter = Control.MOUSE_FILTER_STOP
 	_cornice.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_cornice.tooltip_text = (didascalia + "\n" if didascalia != "" else "") + "Clic: ingrandisci"
+	_cornice.tooltip_text = (didascalia + "\n" if didascalia != "" else "") + "Clic o tocco: apri la carta"
 	add_child(_cornice)
 	var tr := TextureRect.new()
 	tr.custom_minimum_size = Vector2(larghezza, larghezza * rapporto)

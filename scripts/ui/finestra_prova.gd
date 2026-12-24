@@ -500,8 +500,48 @@ func _chip_dado(d: Dictionary, premuto: bool, cb: Callable) -> Button:
 	b.add_theme_stylebox_override("pressed", Tema.box(col, Color.WHITE, 3, 6, 4))
 	b.add_theme_stylebox_override("hover", Tema.box(col.darkened(0.2), Color.WHITE, 2, 6, 4))
 	b.tooltip_text = "%s (%s)" % [d["tipo"], ", ".join(Prova.defs()["reparto"].get(d["tipo"], {}).get("facce", []).map(func(f): return "+".join(f)))]
-	b.text = _sigla(d["tipo"])
-	b.add_theme_font_size_override("font_size", 13)
+	# sul gettone le icone delle facce del dado (non una sigla): si riconosce a colpo d'occhio
+	var def: Dictionary = Prova.defs()["reparto"].get(d["tipo"], {})
+	var icone := []
+	for f in def.get("facce", []):
+		for ic in f:
+			if not ic in icone and not ic in ["accident", "vanguard", "basic"]:
+				icone.append(ic)
+	var classe := str(def.get("tipo", ""))
+	if icone.is_empty():
+		icone = ["vanguard"] if classe == "wild" else ["basic"]
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 0)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(v)
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 1)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(h)
+	var lato := 34.0 if icone.size() == 1 else (22.0 if icone.size() == 2 else 16.0)
+	for ic in icone:
+		var pi := Dati.icona(str(ic))
+		if pi == "":
+			continue
+		var t := TextureRect.new()
+		t.texture = load(pi)
+		t.custom_minimum_size = Vector2(lato, lato)
+		t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(t)
+	var nota: String = {"universal": "UNIV.", "expert": "ESPERTO", "wild": "JOLLY"}.get(classe, "")
+	if nota != "":
+		var l := Label.new()
+		l.text = nota
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.add_theme_font_size_override("font_size", 9)
+		l.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(l)
 	b.toggled.connect(cb)
 	return b
 
