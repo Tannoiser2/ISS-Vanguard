@@ -79,6 +79,49 @@ func _run() -> void:
 	ok(mis._resto_istruzione.is_empty(), "nessuna di quelle frasi resta da fare a mano: %s" % str(mis._resto_istruzione))
 	print("   fatti: ", f2)
 
+	# 4b. Prova descritta in un'annotazione: si tirano i dadi nel programma
+	var spesi_prima: int = esp.membro(0)["dadi"].filter(func(d): return d["stato"] == "speso").size() + esp.membro(1)["dadi"].filter(func(d): return d["stato"] == "speso").size()
+	mis.prova_da_logbook("[b]CONTROLLO DEI DADI[/b] {i:dangerDieA} {i:defence}/{i:scouting} = Non succede nulla.")
+	await aspetta(6)
+	var fp: Array = mis.get_children().filter(func(c): return c.has_method("_abilita_assist"))
+	ok(fp.size() == 1 and fp[0].azione.get("pericolo", []) == ["dangerDieA"], "Prova dell'annotazione: si apre la finestra con il dado Pericolo A")
+	for giro in 40:
+		fp = mis.get_children().filter(func(c): return c.has_method("_abilita_assist") and not c.is_queued_for_deletion())
+		if fp.is_empty():
+			break
+		var bb: Array = fp[0].find_children("*", "Button", true, false).filter(func(b): return not b.disabled and not b.is_queued_for_deletion() and b.text in ["RISOLVI LA PROVA", "TUTTI", "TIRA I DADI", "APPLICA", "AVANTI", "CONTINUA", "OK", "FATTO"])
+		if giro < 5:
+			print("   giro ", giro, ": ", fp[0].find_children("*", "Button", true, false).filter(func(b): return not b.is_queued_for_deletion() and b.text != "").map(func(b): return [b.text.left(22), b.disabled]))
+		var premuto := false
+		for nome in ["APPLICA", "RISOLVI LA PROVA", "TIRA I DADI", "AVANTI", "CONTINUA", "OK", "FATTO", "TUTTI"]:
+			for b in bb:
+				if b.text == nome and not premuto and not (nome == "TUTTI" and giro > 0):
+					b.pressed.emit()
+					premuto = true
+		await aspetta(30)
+	fp = mis.get_children().filter(func(c): return c.has_method("_abilita_assist") and not c.is_queued_for_deletion())
+	var spesi_dopo: int = esp.membro(0)["dadi"].filter(func(d): return d["stato"] == "speso").size() + esp.membro(1)["dadi"].filter(func(d): return d["stato"] == "speso").size()
+	ok(fp.is_empty() and not mis._occupato, "Prova dell'annotazione: la finestra si chiude e il gioco riprende")
+	ok(spesi_dopo > spesi_prima, "Prova dell'annotazione: i dadi tirati vanno fra i Dadi Spesi (%d -> %d)" % [spesi_prima, spesi_dopo])
+
+	# 4c. dadi Ferita: spingono i dadi fuori dagli alloggiamenti utilizzabili (Scienza Grado 1: rosso 2, verde 3, blu 3)
+	var ma: Dictionary = esp.membro(0)
+	esp.s["tutorial"] = false
+	ma["reparto"] = "scienza"
+	ma["grado"] = 1
+	ma["ferite"] = []
+	ma["dadi_ferita"] = 0
+	ma["dadi"] = [{"id": 901, "tipo": "base_rosso", "stato": "disponibile"}, {"id": 902, "tipo": "physical", "stato": "disponibile"},
+		{"id": 903, "tipo": "base_verde", "stato": "disponibile"}, {"id": 904, "tipo": "base_blu", "stato": "disponibile"}]
+	esp.ferita(0, "wounded")
+	esp.ferita(0, "wounded")
+	ok(ma["dadi"].all(func(d): return d["stato"] == "disponibile"), "due dadi Ferita vanno nelle colonne con posto: nessun dado perso")
+	esp.ferita(0, "wounded")
+	var sp: Array = ma["dadi"].filter(func(d): return d["stato"] == "speso")
+	ok(sp.size() == 1 and sp[0]["tipo"] == "base_rosso", "il terzo dado Ferita va nella colonna rossa piena: il dado base rosso va fra gli Spesi")
+	ma["ferite"] = []
+	ma["dadi_ferita"] = 0
+
 	# 5. evacuazione: l'esito si imposta da solo
 	es["missione_fallita"] = false
 	es["scoperte_perse"] = false

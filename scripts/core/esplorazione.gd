@@ -453,6 +453,51 @@ func _valore_dado(d: Dictionary) -> int:
 
 ## Subisce una Ferita: carta nello spazio libero più a sinistra e un dado Ferita sulla plancia.
 ## Alla quarta ferita: evacuazione d'emergenza (restituisce "evac").
+## Alloggiamenti dei dadi utilizzabili su ogni plancia Reparto, per colonna, ai Gradi 1 / 2 / 3
+## (letti dalle plance: gli alloggiamenti con il simbolo del Grado 2 o 3 si aprono solo a quel Grado).
+const SLOT_PLANCIA := {
+	"ricognizione": {"red": [2, 3, 5], "green": [4, 5, 6], "blue": [2, 3, 4]},
+	"sicurezza": {"red": [4, 5, 6], "green": [2, 3, 4], "blue": [2, 3, 5]},
+	"scienza": {"red": [2, 3, 4], "green": [3, 4, 6], "blue": [3, 4, 5]},
+	"ingegneria": {"red": [2, 3, 5], "green": [2, 3, 4], "blue": [4, 5, 6]}}
+
+## Un dado Ferita occupa l'alloggiamento più in alto di una colonna (uno per colonna) e spinge giù i dadi:
+## quelli che finiscono in un alloggiamento non utilizzabile per il Grado vanno fra i Dadi Spesi (Regolamento
+## pag. 40). Le colonne si scelgono in modo da perdere meno dadi possibile; restituisce i dadi spostati.
+func sistema_dadi_ferita(i: int) -> Array:
+	var m := membro(i)
+	var slot: Dictionary = SLOT_PLANCIA.get(str(m.get("reparto", "")), {})
+	var k: int = mini(int(m.get("dadi_ferita", 0)), 3)
+	if slot.is_empty() or k <= 0:
+		return []
+	var grado := clampi(int(m.get("grado", 1)), 1, 3)
+	var eccesso := {}
+	for col in ["red", "green", "blue"]:
+		var utili: int = int(slot[col][grado - 1])
+		var qui := 0
+		for d in m["dadi"]:
+			if d["stato"] == "disponibile" and Prova.colore(d) == col:
+				qui += 1
+		eccesso[col] = maxi(0, qui + 1 - utili)
+	var colonne := ["red", "green", "blue"]
+	colonne.sort_custom(func(a, b): return int(eccesso[a]) < int(eccesso[b]))
+	var spostati := []
+	for col in colonne.slice(0, k):
+		for n in int(eccesso[col]):
+			# va fra i Dadi Spesi il dado meno prezioso della colonna (prima quelli base)
+			var scelto := {}
+			for d in m["dadi"]:
+				if d["stato"] == "disponibile" and Prova.colore(d) == col and (scelto.is_empty() or str(d["tipo"]).begins_with("base")):
+					scelto = d
+					if str(d["tipo"]).begins_with("base"):
+						break
+			if not scelto.is_empty():
+				scelto["stato"] = "speso"
+				spostati.append(str(scelto["tipo"]))
+	if not spostati.is_empty():
+		diario("%s: il dado Ferita spinge %d dado/i fra i Dadi Spesi" % [str(m["carta"]), spostati.size()])
+	return spostati
+
 func ferita(i: int, tipo: String) -> String:
 	var m := membro(i)
 	if s.get("tutorial", false):
@@ -470,6 +515,7 @@ func ferita(i: int, tipo: String) -> String:
 	s["ferite_mazzo"][tipo] = int(s["ferite_mazzo"].get(tipo, 0)) - 1
 	m["ferite"].append(tipo)
 	m["dadi_ferita"] = int(m["dadi_ferita"]) + 1
+	sistema_dadi_ferita(i)
 	diario("%s subisce una Ferita (%s)" % [m["carta"], tipo])
 	return tipo
 

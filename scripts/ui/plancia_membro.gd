@@ -104,8 +104,9 @@ func aggiorna() -> void:
 		_base.add_child(_dado(spesi[k], r2.grow(-r2.size.x * 0.14), true))
 	# Cariche
 	var lc := Label.new()
-	lc.text = "CARICHE  " + "●".repeat(int(membro.get("cariche", 0))) + ("" if int(membro.get("cariche", 0)) > 0 else "—")
-	_testo(lc, CARICHE, Color("ffd36e"))
+	# la parola "CARICHE" è già stampata sulla plancia: qui solo i segnalini, alla sua destra
+	lc.text = "●".repeat(int(membro.get("cariche", 0))) if int(membro.get("cariche", 0)) > 0 else "0"
+	_testo(lc, Rect2(0.555, CARICHE.position.y, 0.115, CARICHE.size.y), Color("ffd36e"))
 	# Ferite e dadi Ferita
 	var ferite: Array = membro.get("ferite", [])
 	for k in mini(ferite.size(), 3):

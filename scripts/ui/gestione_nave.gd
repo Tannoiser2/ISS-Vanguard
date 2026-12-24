@@ -67,6 +67,7 @@ func _ready() -> void:
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	pc.add_child(sc)
+	_scorri = sc
 	_corpo = VBoxContainer.new()
 	_corpo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_corpo.add_theme_constant_override("separation", 10)
@@ -278,9 +279,21 @@ func _avanti(testo := "AVANTI ▶", cb: Callable = Callable()) -> void:
 
 ## Una carta vera sul tavolo (id della carta o percorso dell'immagine). Clic: ingrandita con il testo
 ## e le stesse azioni. azioni: [[testo, Callable, abilitata]].
+## Scala delle carte nella pagina: si parte grandi e, se la pagina non sta nello schermo, si riduce
+## quanto basta per non dover scorrere (vedi _adatta_pagina).
+const SCALE_CARTE := [1.4, 1.2, 1.0, 0.85, 0.72]
+var _kc := 1.4
+var _kc_chiave := ""
+var _scorri: ScrollContainer
+
 func _cv(id: String, dove: Control, larg := 150.0, fascetta := "", spenta := false, azioni: Array = [], testo := "", colore := Color("ffb347")) -> CartaVisiva:
 	var c := Carte.per_id(id) if not id.contains("/") else {}
 	var f := str(c.get("file", id))
+	# le carte piccole si ingrandiscono per essere leggibili senza doverle aprire (quelle già grandi restano)
+	if _kc < 1.0:
+		larg *= _kc
+	elif larg < 240.0:
+		larg = minf(larg * _kc, 240.0)
 	var cv := CartaVisiva.nuova(f, larg, CartaVisiva.rapporto_di(f))
 	cv.fascetta = fascetta
 	cv.colore_fascetta = colore
@@ -570,6 +583,16 @@ func istruzione_logbook(t: String) -> Array:
 	if nave.s.is_empty():
 		return []
 	var fatti := nave.istruzione_carte(t)
+	# segnalini Energia e Comando ottenuti dal Logbook (non quelli "puoi incaricare…", che sono una scelta)
+	var piano := Effetti.pulisci_it(RegEx.create_from_string("\\[/?[bi]\\]").sub(t, "", true).replace("\n", " ").replace("’", "'"))
+	for frase in piano.split(". "):
+		if frase.to_lower().contains("incaricare") or frase.to_lower().contains("puoi "):
+			continue
+		for voce in [["energy_token", "energia", "Energia"], ["command", "comando", "Comando"]]:
+			var mm := RegEx.create_from_string("(?i)ottieni (\\d+) ?[\\[{](?:i:)?" + voce[0] + "[\\]}]").search(frase)
+			if mm:
+				nave.s["pool"][voce[1]] = int(nave.s["pool"][voce[1]]) + int(mm.get_string(1))
+				fatti.append("+%d %s" % [int(mm.get_string(1)), voce[2]])
 	for op in Effetti.analizza_it(t)["op"]:
 		match str(op["op"]):
 			"nave_pagina":
@@ -747,6 +770,40 @@ func _riempi_cassetto() -> void:
 # ------------------------------------------------------------------ passi
 
 func _mostra_passo() -> void:
+	var chiave := "%s/%s/%s" % [nave.passo() if not nave.s.is_empty() else "avvio", _sotto, str(size)]
+	if chiave != _kc_chiave:
+		_kc_chiave = chiave
+		_kc = SCALE_CARTE[0]
+	_costruisci_passo()
+	_adatta_pagina(chiave)
+
+## Se la pagina è più alta dello schermo, la ricostruisce con le carte un po' più piccole: niente barra di
+## scorrimento finché è possibile.
+var _adatta_giro := 0
+
+func _adatta_pagina(chiave: String) -> void:
+	if _scorri == null:
+		return
+	_adatta_giro += 1
+	var mio := _adatta_giro
+	for giro in SCALE_CARTE.size():
+		await get_tree().process_frame
+		await get_tree().process_frame
+		# un aggiornamento più recente ha già ricostruito la pagina: ci pensa lui
+		if not is_inside_tree() or chiave != _kc_chiave or mio != _adatta_giro:
+			return
+		var k := SCALE_CARTE.find(_kc)
+		if _corpo.get_combined_minimum_size().y <= _scorri.size.y + 2.0 or k < 0:
+			return
+		if k >= SCALE_CARTE.size() - 1:
+			# nemmeno con le carte al minimo ci sta: meglio carte leggibili e una pagina che scorre
+			_kc = 1.001
+			_costruisci_passo()
+			return
+		_kc = SCALE_CARTE[k + 1]
+		_costruisci_passo()
+
+func _costruisci_passo() -> void:
 	_svuota()
 	if nave.s.is_empty():
 		_passo_avvio()
@@ -2073,7 +2130,27 @@ func _passo_debriefing() -> void:
 	_titolo("Debriefing", 27)
 	var e := _ultima_esplorazione()
 	_sezione("1. Promozioni")
-	if e.get("grado_girato", false):
+	var gradi_log: Array = (e.get("promossi_gradi", []) as Array).map(func(x): return int(x))
+	if not gradi_log.is_empty():
+		_testo("[color=#5be39b]Il Logbook promuove i Membri di Grado %s che hanno giocato questa esplorazione: tocca la carta e premi PROMUOVI.[/color]" % " e ".join(gradi_log.map(func(x): return str(x))), 15)
+		var fpl := _fila()
+		for m in e.get("equipaggio", []):
+			var i := int(m.get("nave", -1))
+			if i < 0 or m.get("morto", false) or i >= nave.s["equipaggio"].size():
+				continue
+			var mm: Dictionary = nave.s["equipaggio"][i]
+			var ii: int = i
+			var gia: bool = ii in _scelta.get("promossi", [])
+			if mm["stato"] == "morto" or (not gia and not int(m.get("grado", mm["grado"])) in gradi_log):
+				continue
+			_cv(str(mm["file"]), fpl, 120, "GRADO %d" % int(mm["grado"]), false, [["PROMUOVI", func():
+				nave.s["equipaggio"][ii]["grado"] = min(3, int(nave.s["equipaggio"][ii]["grado"]) + 1)
+				nave.diario("%s promosso al Grado %d (Logbook)" % [mm["carta"], int(nave.s["equipaggio"][ii]["grado"])])
+				(_scelta.get_or_add("promossi", []) as Array).append(ii)
+				_salva()
+				aggiorna()
+				await _nuovo_fascicolo(ii), not gia and int(mm["grado"]) < 3]], _nome_membro(ii), Color("5be39b") if gia else Tema.AMBRA)
+	elif e.get("grado_girato", false):
 		var req: Dictionary = Carte.per_file(str(e.get("grado_superiore", ""))).get("campi", {}).get("successi_per_grado", {})
 		_testo("La carta Grado Superiore è completata: i Membri della Squadra ancora vivi salgono di Grado se hanno i Successi richiesti dalla carta%s (Successi della riserva: %d)." % [
 			(": " + ", ".join(req.keys().map(func(k): return "Grado %s → %d" % [str(k).trim_prefix("rank"), int(req[k])]))) if not req.is_empty() else "", int(nave.s["pool"]["successi"])], 15)

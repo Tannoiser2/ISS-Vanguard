@@ -1934,7 +1934,7 @@ func _pannello_fine() -> void:
 				mn["obiettivo"]["traccia"] = 0
 		var arch: Array = Campagna.dati.get_or_add("esplorazioni_concluse", [])
 		arch.append({"pagina": esp.s["pagina"], "finita": esp.s["finita"], "successi": esp.s["successi"], "scoperte": [] if es["scoperte_perse"] else esp.s["scoperte"],
-			"scoperte_perse": esp.s["scoperte"].size() if es["scoperte_perse"] else 0, "missione_fallita": bool(es["missione_fallita"]), "lander_danneggiato": bool(es["lander_danneggiato"]),
+			"scoperte_perse": esp.s["scoperte"].size() if es["scoperte_perse"] else 0, "missione_fallita": bool(es["missione_fallita"]), "lander_danneggiato": bool(es["lander_danneggiato"]), "promossi_gradi": es.get("promossi_gradi", []),
 			"eccezionali": esp.s["eccezionali"], "grado_girato": esp.s.get("grado_girato", false), "grado_superiore": esp.s.get("grado_superiore", ""), "missioni_rimaste": esp.s["missioni"],
 			"tutorial": esp.s.get("tutorial", false), "settori": esp.s["settori"], "minacce": esp.s["minacce"],
 			"equipaggio": esp.s["equipaggio"].map(func(m): return {"carta": m["carta"], "reparto": m["reparto"], "ferite": m["ferite"], "morto": m["morto"], "nave": int(m.get("nave", -1)), "grado": int(m["grado"])})})
@@ -2207,6 +2207,43 @@ func _esegui_azione(a: Dictionary, fonte: String, chiave: String, n: int) -> voi
 	_azione_in_corso = ""
 	esp.s.erase("_panico_azione")
 	_finisci()
+
+## Prova descritta in un'annotazione del Logbook: si sceglie chi tira e si apre la finestra della Prova
+## senza esiti (l'esito si sceglie poi nel Logbook, guardando i dadi ottenuti). I dadi usati si spendono.
+func prova_da_logbook(testo: String) -> void:
+	if _occupato or str(esp.s.get("finita", "")) != "":
+		avviso("Ora non si può tirare: finisci prima quello che è in corso")
+		return
+	var vivi: Array = esp.vivi()
+	if vivi.is_empty():
+		return
+	var chi := int(esp.s["attivo"])
+	if vivi.size() > 1:
+		var j := await _scegli("CHI EFFETTUA LA PROVA?", vivi.map(func(i): return str(esp.membro(i)["carta"])), "Prova dell'annotazione: scegli il Membro che tira. Gli altri nello stesso Settore possono prestare Assistenza.", true)
+		if j < 0:
+			return
+		chi = vivi[j]
+	var pericolo := []
+	for m in RegEx.create_from_string("\\{i:dangerDie([A-Z])").search_all(testo):
+		if not ("dangerDie" + m.get_string(1)) in pericolo:
+			pericolo.append("dangerDie" + m.get_string(1))
+	_occupato = true
+	aggiorna()
+	var f := FinestraProva.new()
+	f.esp = esp
+	f.chi = chi
+	f.azione = {"nome": {"en": "Logbook Dice Check", "it": "Prova dell'annotazione"}, "esiti": [], "speciali": [], "tracce": [], "pericolo": pericolo, "prova": true}
+	f.fonte = "Logbook"
+	f.chiave_tracce = "LOG#prova"
+	f.settore = int(esp.membro(chi)["settore"])
+	f.speciali_globali = _speciali_globali()
+	add_child(f)
+	var r: Dictionary = await f.conclusa
+	_occupato = false
+	if not r.get("annullata", false):
+		avviso("Prova tirata: ora scegli l'esito nel Logbook")
+	_salva()
+	aggiorna()
 
 var _azione_in_corso := ""
 var _annulla_resto := false   # un costo non pagabile ferma il resto dell'effetto
@@ -5662,6 +5699,16 @@ func _esito_dal_logbook(t: String, fatti: Array) -> String:
 		e["lander_danneggiato"] = true
 		fatti.append("Lander danneggiato: verrà girato nell'Hangar (salvo il Lander Base)")
 		piano = rx_d.sub(piano, "", true)
+	# promozioni decise dal Logbook: si applicano al Debriefing
+	var rx_p := RegEx.create_from_string("(?i)(?:in seguito,? )?(?:tutti )?i membri dell'equipaggio di grado (\\d)(?: e(?: di)? grado (\\d))? che hanno giocato (?:in|a) questa esplorazione vengono promossi!?")
+	var mp := rx_p.search(piano)
+	if mp:
+		var gradi: Array = e.get_or_add("promossi_gradi", [])
+		for g in [mp.get_string(1), mp.get_string(2)]:
+			if g != "" and not int(g) in gradi:
+				gradi.append(int(g))
+		fatti.append("Promozione dei Membri di Grado %s che hanno giocato: al Debriefing" % " e ".join(gradi.map(func(x): return str(x))))
+		piano = rx_p.sub(piano, "", true)
 	return piano if piano != RegEx.create_from_string("\\[/?[bi]\\]").sub(t, "", true).replace("’", "'") else t
 
 ## Nomi delle Minacce come li scrive il Logbook italiano -> titolo inglese della carta.

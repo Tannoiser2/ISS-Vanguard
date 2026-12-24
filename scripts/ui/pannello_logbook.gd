@@ -207,6 +207,12 @@ func _mostra(id_log: int, id_verso: int) -> void:
 			MotoreLogbook.EL_GRAFO:
 				_mostra_grafo(str(el.get("x", "")), id_log)
 				return
+	# una Prova descritta nell'annotazione: i dadi si tirano nel programma, poi si sceglie qui l'esito
+	var testo_verso := " ".join(elementi.map(func(x): return str(x.get("x", ""))))
+	if contesto and contesto.has_method("prova_da_logbook") and RX_PROVA.search(testo_verso):
+		var bp := Tema.pulsante_primario("TIRA I DADI PER QUESTA PROVA", func(): contesto.prova_da_logbook(testo_verso), 15)
+		bp.tooltip_text = "Scegli chi tira e con quali dadi; poi scegli qui sotto l'esito ottenuto"
+		_corpo.add_child(bp)
 	if tipo == MotoreLogbook.TIPO_AUTO:
 		# rinvio automatico: si risolve da solo (eventualmente con domande)
 		for el in elementi:
@@ -242,6 +248,7 @@ func _mostra(id_log: int, id_verso: int) -> void:
 	await get_tree().process_frame
 	_scroll.scroll_vertical = 0
 
+var RX_PROVA := RegEx.create_from_string("(?i)\\{i:diceCheck\\}|tiro seguente|seguente tiro|controllo dei dadi|il tiro descritto")
 var _fine_mostrata := false
 
 func _pulsante_fine() -> void:

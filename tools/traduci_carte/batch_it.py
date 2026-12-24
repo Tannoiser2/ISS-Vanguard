@@ -94,6 +94,6 @@ for n_, rel in enumerate(lista):
 import ritocchi
 ritocchi.main(solo=set(lista))
 os.chdir(T.REPO + "/web/img/it")
-elenco = sorted(glob.glob("carte/**/*.webp", recursive=True))
+elenco = sorted(glob.glob("carte/**/*.webp", recursive=True) + glob.glob("plance/*.webp"))
 json.dump(elenco, open(T.REPO + "/data/carte_it.json", "w"), indent=0)
 print(len(elenco), "carte italiane in elenco")

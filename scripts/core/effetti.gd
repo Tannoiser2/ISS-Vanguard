@@ -283,6 +283,12 @@ static func pulisci_it(t: String) -> String:
 	t = RegEx.create_from_string("(?i)\\bplancia pianet\\b").sub(t, "plancia Pianeta", true)
 	t = RegEx.create_from_string("(?i)(\\d)(con|e) ").sub(t, "$1 $2 ", true)
 	t = RegEx.create_from_string("(?i)\\[lb\\](\\w+)\\[rb\\]").sub(t, "[$1]", true)
+	# refusi del testo ufficiale che impedivano di riconoscere l'istruzione
+	t = RegEx.create_from_string("\\b[Oo]ttien\\b(?= \\d| \\[)").sub(t, "Ottieni", true)
+	t = RegEx.create_from_string("(?i)\\bottieni \\[success\\]").sub(t, "Ottieni 1 [success]", true)
+	t = RegEx.create_from_string("\\b(riporta|ottieni|subisce|perde)(\\d)\\b").sub(t, "$1 $2", true)
+	t = RegEx.create_from_string("\\bFerita([A-Z])").sub(t, "Ferita $1", true)
+	t = RegEx.create_from_string(" con b ([GPM]\\d{2,3})\\b").sub(t, " con $1", true)
 	return t
 
 static func _settori_elenco(t: String) -> Array:
