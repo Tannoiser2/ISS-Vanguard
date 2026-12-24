@@ -1848,7 +1848,30 @@ func _pannello_fine() -> void:
 	var log_fine = pl.get("decollo_log") if str(esp.s["finita"]) == "decollo" else pl.get("evac_log")
 	if log_fine != null:
 		_pannello.add_child(Tema.pulsante_primario("ANNOTAZIONE %d" % int(log_fine), func(): _apri_log(int(log_fine)), 14))
-	_testo("Segui il Ship Book (pag. 25): riporta Scoperte, Ferite e Successi sulla nave.", 14)
+	# l'esito si riporta da solo sulla nave; l'evacuazione d'emergenza fa fallire l'esplorazione e perdere
+	# le Scoperte non Eccezionali (salvo il Robot di Recupero)
+	var es := esito()
+	if str(esp.s["finita"]) == "evac" and not es.get("evac_applicata", false):
+		es["evac_applicata"] = true
+		es["missione_fallita"] = true
+		es["scoperte_perse"] = not _robot_di_recupero()
+		_salva()
+	_titolo("ESITO (correggi solo se serve)", Tema.CIANO)
+	for voce in [["missione_fallita", "Missione fallita (all'Attracco il Morale si abbassa)"],
+			["scoperte_perse", "Scoperte non Eccezionali perse (%d)" % esp.s["scoperte"].size()],
+			["lander_danneggiato", "Lander danneggiato (salvo il Lander Base)"]]:
+		var cbe := CheckBox.new()
+		cbe.text = str(voce[1])
+		cbe.custom_minimum_size = Vector2(320, 0)
+		cbe.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cbe.add_theme_font_size_override("font_size", 14)
+		cbe.button_pressed = bool(es[voce[0]])
+		var chiave := str(voce[0])
+		cbe.toggled.connect(func(on):
+			es[chiave] = on
+			_salva())
+		_pannello.add_child(cbe)
+	_testo("Successi, Ferite e Scoperte si riportano da soli sulla nave (Ship Book pag. 25).", 14)
 	_pannello.add_child(Tema.pulsante_primario("TORNA ALLA NAVE", func():
 		# il pianeta resta registrato per la prossima visita (salvo il tutorial)
 		if not esp.s.get("tutorial", false):
@@ -1860,7 +1883,8 @@ func _pannello_fine() -> void:
 			if mn.get("obiettivo") is Dictionary and Carte.per_file(str(mn["obiettivo"].get("file", ""))).get("azzera_fine_esplorazione", false):
 				mn["obiettivo"]["traccia"] = 0
 		var arch: Array = Campagna.dati.get_or_add("esplorazioni_concluse", [])
-		arch.append({"pagina": esp.s["pagina"], "finita": esp.s["finita"], "successi": esp.s["successi"], "scoperte": esp.s["scoperte"],
+		arch.append({"pagina": esp.s["pagina"], "finita": esp.s["finita"], "successi": esp.s["successi"], "scoperte": [] if es["scoperte_perse"] else esp.s["scoperte"],
+			"scoperte_perse": esp.s["scoperte"].size() if es["scoperte_perse"] else 0, "missione_fallita": bool(es["missione_fallita"]), "lander_danneggiato": bool(es["lander_danneggiato"]),
 			"eccezionali": esp.s["eccezionali"], "grado_girato": esp.s.get("grado_girato", false), "grado_superiore": esp.s.get("grado_superiore", ""), "missioni_rimaste": esp.s["missioni"],
 			"tutorial": esp.s.get("tutorial", false), "settori": esp.s["settori"], "minacce": esp.s["minacce"],
 			"equipaggio": esp.s["equipaggio"].map(func(m): return {"carta": m["carta"], "reparto": m["reparto"], "ferite": m["ferite"], "morto": m["morto"], "nave": int(m.get("nave", -1)), "grado": int(m["grado"])})})
@@ -2729,6 +2753,8 @@ func _scoperta_ottenuta(file: String, tipo: String, chi: int, fatti: Array, manu
 				esp.spendi_dado(chi)
 				esp.indizi(tipo, 2)
 				fatti.append("%s: 2 Indizi %s" % [Carte.titolo(ce), NOMI_SCOPERTE.get(tipo, tipo)])
+				for bonus in esp.ultimi_bonus_indizi.duplicate():
+					await _bonus_indizio(str(bonus), chi, fatti)
 
 ## Scoperte con un'abilità da usare in esplorazione ("You may discard this card to …").
 func _usa_scoperte() -> void:
@@ -3550,6 +3576,8 @@ func _op(op: Dictionary, chi: int, sett: int, fatti: Array, manuali: Array, logs
 			esp.notifica("indizi", {"chi": chi, "tipo": str(op["tipo"]), "n": int(op["n"])})
 			var sc := esp.indizi(str(op["tipo"]), int(op["n"]))
 			fatti.append("%d Indizi %s" % [int(op["n"]), NOMI_SCOPERTE.get(op["tipo"], op["tipo"])])
+			for bonus in esp.ultimi_bonus_indizi.duplicate():
+				await _bonus_indizio(str(bonus), chi, fatti)
 			for c in sc:
 				fatti.append("[b]Scoperta %s ottenuta![/b] (%s)" % [NOMI_SCOPERTE.get(op["tipo"], op["tipo"]), Carte.titolo(Carte.per_file(str(c)))])
 				await _scoperta_ottenuta(str(c), str(op["tipo"]), chi, fatti, manuali, logs)
@@ -3733,22 +3761,34 @@ func _op(op: Dictionary, chi: int, sett: int, fatti: Array, manuali: Array, logs
 			for t3 in Esplorazione.TIPI_SCOPERTA:
 				for tk in esp.s["indizi"][t3]:
 					tutti.append([t3, tk])
+			# gli Indizi si seguono per posizione: due segnalini uguali sono comunque due segnalini distinti
 			var salvati := []
 			for i in esp.vivi():
 				while salvati.size() < tutti.size():
 					if not await _si_no("URAGANO — %s" % str(esp.membro(i)["carta"]).to_upper(), "Tutti gli Indizi sui mazzi Scoperte stanno per essere scartati.\n%s tira il dado Pericolo %s per salvarne uno? (si può tirare più volte)" % [esp.membro(i)["carta"], op["lettera"]]):
 						break
 					await _tira_pericolo(str(op["lettera"]), i, int(esp.membro(i)["settore"]), fatti, manuali, logs, fonte)
-					var rimasti := tutti.filter(func(x): return not x in salvati)
+					var rimasti := []
+					for q in tutti.size():
+						if not q in salvati:
+							rimasti.append(q)
+					if rimasti.is_empty():
+						break
 					var js := 0
 					if rimasti.size() > 1:
-						js = await _scegli("QUALE INDIZIO SALVI?", rimasti.map(func(x): return "%s (valore %d)" % [NOMI_SCOPERTE.get(x[0], x[0]), int(x[1].get("v", 1))]), "", false)
-					salvati.append(rimasti[max(0, js)])
+						js = await _scegli("QUALE INDIZIO SALVI?", rimasti.map(func(q): return "%s (valore %d)" % [NOMI_SCOPERTE.get(tutti[q][0], tutti[q][0]), int(tutti[q][1].get("v", 1))]), "", false)
+					salvati.append(rimasti[clampi(js, 0, rimasti.size() - 1)])
+			var tenuti := {}
 			for t3 in Esplorazione.TIPI_SCOPERTA:
-				for tk in esp.s["indizi"][t3]:
-					if not salvati.any(func(x): return x[1] == tk):
-						(esp.s["sacchetto"] if tk.get("riciclo", false) else esp.s["fuori_sacchetto"]).append(tk)
-				esp.s["indizi"][t3] = (esp.s["indizi"][t3] as Array).filter(func(tk): return salvati.any(func(x): return x[1] == tk))
+				tenuti[t3] = []
+			for q in tutti.size():
+				var tk: Dictionary = tutti[q][1]
+				if q in salvati:
+					tenuti[tutti[q][0]].append(tk)
+				else:
+					(esp.s["sacchetto"] if tk.get("riciclo", false) else esp.s["fuori_sacchetto"]).append(tk)
+			for t3 in Esplorazione.TIPI_SCOPERTA:
+				esp.s["indizi"][t3] = tenuti[t3]
 			fatti.append("Indizi scartati dai mazzi Scoperte; salvati: %d" % salvati.size())
 		"segna_sentiero":
 			var cand := esp.sentieri(pl, sett).filter(func(p): return (p["icone"] as Array).any(func(x): return str(x).begins_with("travel")))
@@ -5511,11 +5551,16 @@ func istruzione_logbook(t: String) -> Array:
 		carte = Nave.new(Campagna.dati["nave"]).istruzione_carte(t)
 		if not carte.is_empty():
 			Campagna.modificata()
+	var esito_letto := []
+	t = _esito_dal_logbook(t, esito_letto)
 	if str(esp.s.get("finita", "")) != "":
-		return carte
+		if not esito_letto.is_empty():
+			_salva()
+			aggiorna()
+		return carte + esito_letto
 	var chi := int(esp.s["attivo"])
 	var sett := int(esp.membro(chi)["settore"])
-	var fatti := []
+	var fatti := esito_letto
 	var manuali := []
 	var logs := []
 	_ultimo_pdi = 0
@@ -5532,6 +5577,42 @@ func istruzione_logbook(t: String) -> Array:
 	_salva()
 	aggiorna()
 	return fatti
+
+## Esito dell'esplorazione (si riporta da solo sulla nave): Missione fallita, Scoperte perse, Lander danneggiato.
+func esito() -> Dictionary:
+	var e: Dictionary = esp.s.get_or_add("esito", {})
+	for k in ["missione_fallita", "scoperte_perse", "lander_danneggiato"]:
+		if not e.has(k):
+			e[k] = false
+	return e
+
+## Il Robot di Recupero (A23) evita la perdita delle Scoperte in evacuazione.
+func _robot_di_recupero() -> bool:
+	var nv = Campagna.dati.get("nave") if Campagna.dati is Dictionary else null
+	return nv is Dictionary and "A23" in (nv.get("mod_montate", []) as Array).map(func(x): return str(x).to_upper())
+
+## Riconosce nelle istruzioni del Logbook le frasi sull'esito ("Posiziona il gettone Missione Fallita…",
+## "scarta tutte le Scoperte Non Eccezionali…", "gira la carta Lander… sul lato Danneggiato"), le segna
+## nell'esito e restituisce il testo senza quelle frasi.
+func _esito_dal_logbook(t: String, fatti: Array) -> String:
+	var e := esito()
+	var piano := RegEx.create_from_string("\\[/?[bi]\\]").sub(t, "", true).replace("’", "'")
+	var rx_f := RegEx.create_from_string("(?i)posiziona il gettone missione fallita (?:sulla plancia lander|sul lander|accanto al manuale della nave)(?: \\(se non[^)]*\\))?")
+	if rx_f.search(piano):
+		e["missione_fallita"] = true
+		fatti.append("Gettone Missione Fallita: verrà contato all'Attracco")
+		piano = rx_f.sub(piano, "", true)
+	var rx_s := RegEx.create_from_string("(?i)(?:,|\\be)?\\s*scarta\\s+tutte le\\s+scoperte non eccezionali dalla plancia lander")
+	if rx_s.search(piano):
+		e["scoperte_perse"] = true
+		fatti.append("Scoperte non Eccezionali: scartate al ritorno sulla nave")
+		piano = rx_s.sub(piano, "", true)
+	var rx_d := RegEx.create_from_string("(?i)(?:apri il manuale della nave a pagina \\d+\\s*)?(?:\\(raccoglitore per le carte hangar\\)\\s*)?e? ?gira la carta lander(?: che rappresenta il tuo lander attuale)? sul lato danneggiato(?: \\(a meno che non si tratti di un lander base\\))?")
+	if rx_d.search(piano):
+		e["lander_danneggiato"] = true
+		fatti.append("Lander danneggiato: verrà girato nell'Hangar (salvo il Lander Base)")
+		piano = rx_d.sub(piano, "", true)
+	return piano if piano != RegEx.create_from_string("\\[/?[bi]\\]").sub(t, "", true).replace("’", "'") else t
 
 ## Nomi delle Minacce come li scrive il Logbook italiano -> titolo inglese della carta.
 const MINACCE_LOGBOOK := {"colosso usurpatore convertito": "CONVERTED ARROGATOR BEHEMOTH", "colosso usurpatore": "ARROGATOR BEHEMOTH",
@@ -5736,9 +5817,29 @@ func _eccezionale(n: int) -> Dictionary:
 			return c
 	return {}
 
-func _controlla_scoperte(manuali: Array) -> void:
-	if esp.s["scoperte"].size() > int(esp.s["lander"]["max_scoperte"]):
-		manuali.append("Il Lander può trasportare al massimo %d Scoperte: scartane %d" % [int(esp.s["lander"]["max_scoperte"]), esp.s["scoperte"].size() - int(esp.s["lander"]["max_scoperte"])])
+## Durante l'esplorazione non c'è limite alle Scoperte: quelle in eccesso si scartano all'Attracco
+## (passo "Attracco" della Gestione della Nave), quindi qui non si chiede nulla.
+func _controlla_scoperte(_manuali: Array) -> void:
+	pass
+
+## Segnalino Indizio "+1 Carica" o "+1 Carta": un Membro a scelta dei giocatori riceve il bonus.
+func _bonus_indizio(bonus: String, chi: int, fatti: Array) -> void:
+	var vivi: Array = esp.vivi()
+	if vivi.is_empty():
+		return
+	var cosa := "+1 Carica" if bonus == "carica" else "pesca 1 carta Reparto"
+	var j := maxi(0, vivi.find(chi))
+	if vivi.size() > 1:
+		j = await _scegli("INDIZIO CON BONUS: " + cosa.to_upper(), vivi.map(func(i): return str(esp.membro(i)["carta"])), "Il segnalino Indizio appena pescato dà un bonus: scegliete il Membro che lo riceve.", false)
+		j = clampi(j, 0, vivi.size() - 1)
+	var i2: int = vivi[j]
+	var m := esp.membro(i2)
+	if bonus == "carica":
+		m["cariche"] = int(m["cariche"]) + 1
+		fatti.append("Indizio con bonus: %s ottiene 1 Carica" % str(m["carta"]))
+	else:
+		var c := esp.pesca_carta(i2)
+		fatti.append("Indizio con bonus: %s pesca 1 carta Reparto%s" % [str(m["carta"]), "" if c != "" else " (mazzo vuoto)"])
 
 func _tempo(n: int) -> void:
 	esp.tempo_tutte(n)

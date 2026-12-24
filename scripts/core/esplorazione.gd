@@ -488,8 +488,12 @@ func cura(i: int, tipo := "") -> void:
 
 ## Pesca n segnalini Indizio dal sacchetto e li mette sul mazzo Scoperte del tipo dato.
 ## Quando sul mazzo il valore arriva a 3 si ottiene la Scoperta in cima. Restituisce le scoperte ottenute.
+## Bonus dei segnalini Indizio pescati dall'ultima chiamata a indizi(): "carica" e/o "carta".
+var ultimi_bonus_indizi: Array = []
+
 func indizi(tipo: String, n: int) -> Array:
 	var ottenute := []
+	ultimi_bonus_indizi = []
 	for k in n:
 		if s["sacchetto"].is_empty():
 			diario("Il sacchetto degli Indizi è vuoto")
@@ -498,6 +502,11 @@ func indizi(tipo: String, n: int) -> Array:
 		var tok: Dictionary = s["sacchetto"][j]
 		s["sacchetto"].remove_at(j)
 		s["indizi"][tipo].append(tok)
+		# segnalini "+1 Carica" e "+1 Carta": il bonus lo assegna l'interfaccia (vedi ultimi_bonus_indizi)
+		if tok.get("carica", false):
+			ultimi_bonus_indizi.append("carica")
+		if tok.get("carta", false):
+			ultimi_bonus_indizi.append("carta")
 		var tot := 0
 		for t in s["indizi"][tipo]:
 			tot += int(t.get("v", 1))

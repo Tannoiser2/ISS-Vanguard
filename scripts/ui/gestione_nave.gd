@@ -1539,7 +1539,12 @@ func _passo_hangar() -> void:
 				nave.s["lander_scelto"] = nome
 				nave.s["mod_montate"] = []
 				_salva()
-				aggiorna(), not scelto and not l.get("danneggiato", false)]], dett, Color("5be39b") if scelto else Tema.CIANO)
+				aggiorna(), not scelto and not l.get("danneggiato", false)],
+			["SEGNA COME RIPARATO", func():
+				l["danneggiato"] = false
+				nave.diario("Lander %s riparato" % nome)
+				_salva()
+				aggiorna(), bool(l.get("danneggiato", false))]], dett, Color("5be39b") if scelto else Tema.CIANO)
 		var ld := Tema.etichetta(dett, 12, Tema.TESTO_2)
 		ld.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		ld.custom_minimum_size = Vector2(420, 0)
@@ -1740,10 +1745,21 @@ func _passo_attracco() -> void:
 	var missioni: Array = e.get("missioni_rimaste", [])
 	_sezione("1. Missione fallita?")
 	var cb := CheckBox.new()
-	cb.text = "C'è ancora una carta Missione sulla plancia (o il segnalino Missione fallita): si abbassa il Morale  [dall'esplorazione: %s]" % ("%d Missioni rimaste" % missioni.size() if not missioni.is_empty() else "nessuna Missione rimasta")
+	var fallita: bool = e.get("missione_fallita", false)
+	var da_esp := "gettone Missione Fallita" if fallita else ("%d Missioni rimaste" % missioni.size() if not missioni.is_empty() else "nessuna Missione rimasta")
+	cb.text = "C'è ancora una carta Missione sulla plancia (o il segnalino Missione fallita): si abbassa il Morale  [dall'esplorazione: %s]" % da_esp
 	cb.tooltip_text = "Impostata dai dati dell'esplorazione conclusa; correggi solo se serve."
-	cb.button_pressed = not missioni.is_empty()
+	cb.button_pressed = fallita or not missioni.is_empty()
 	_corpo.add_child(cb)
+	if int(e.get("scoperte_perse", 0)) > 0:
+		_testo("[color=#ffb347]Evacuazione o Missione fallita: %d Scoperte non Eccezionali sono andate perse.[/color]" % int(e.get("scoperte_perse", 0)), 15)
+	var cbd: CheckBox = null
+	var lander_ora := str(nave.s.get("lander_scelto", ""))
+	if e.get("lander_danneggiato", false) and not e.get("danno_applicato", false) and lander_ora.to_upper() != "SPACE RANGER":
+		cbd = CheckBox.new()
+		cbd.text = "Il Lander %s torna danneggiato: nell'Hangar si gira sul lato Danneggiato  [dall'esplorazione]" % lander_ora
+		cbd.button_pressed = true
+		_corpo.add_child(cbd)
 	_sezione("2. Scoperte in eccesso")
 	var lander := str(nave.s.get("lander_scelto", ""))
 	var plance := Carte.categoria("componenti").filter(func(x): return str(x.get("tipo", "")) == "lander_board" and str(x.get("campi", {}).get("nome", "")).to_upper() == lander.to_upper())
@@ -1779,6 +1795,12 @@ func _passo_attracco() -> void:
 		if cb.button_pressed:
 			nave.morale_giu()
 			nave.diario("Missione fallita: Morale giù")
+		if cbd != null and cbd.button_pressed:
+			for l in nave.s.get("lander", []):
+				if str(l.get("nome", "")).to_upper() == lander_ora.to_upper():
+					l["danneggiato"] = true
+			e["danno_applicato"] = true
+			nave.diario("Lander %s danneggiato" % lander_ora)
 		var tenere: int = max(0, lim - ecc.size())
 		if sc.size() > tenere:
 			var scelte: Array = _scelta.get("scartate", [])

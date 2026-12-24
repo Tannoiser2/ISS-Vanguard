@@ -233,13 +233,27 @@ func _mostra(id_log: int, id_verso: int) -> void:
 		opzioni.add_child(b)
 	if opzioni.get_child_count() > 0:
 		_corpo.add_child(opzioni)
+		# tutte le opzioni già usate (pulsanti spenti): l'annotazione si può comunque chiudere
+		if scelte_immagine.is_empty() and opzioni.get_children().all(func(b): return b is BaseButton and b.disabled):
+			_corpo.add_child(_testo("[i]Nessuna opzione ancora disponibile.[/i]"))
+			_pulsante_fine()
 	elif scelte_immagine.is_empty() and not elementi.any(func(x): return int(x.get("t", 0)) == MotoreLogbook.EL_VIDEO):
-		_corpo.add_child(Tema.pulsante("FINE DELL'ANNOTAZIONE", func():
-			motore.esci()
-			Campagna.modificata()
-			_fine_annotazione(), 16))
+		_pulsante_fine()
 	await get_tree().process_frame
 	_scroll.scroll_vertical = 0
+
+var _fine_mostrata := false
+
+func _pulsante_fine() -> void:
+	if _fine_mostrata:
+		return
+	_fine_mostrata = true
+	var b := Tema.pulsante("FINE DELL'ANNOTAZIONE", func():
+		motore.esci()
+		Campagna.modificata()
+		_fine_annotazione(), 16)
+	b.tree_exited.connect(func(): _fine_mostrata = false)
+	_corpo.add_child(b)
 
 ## Schema del progetto "Diritto di Nascita": si segna un cerchio collegato a quelli già segnati.
 func _mostra_grafo(testo: String, id_log: int) -> void:
@@ -403,7 +417,13 @@ func _risolvi(el: Dictionary, tipo: int) -> void:
 		_esegui(c)
 		return
 	_occupato = false
-	_avviso("Nessuna delle opzioni si applica: controlla le condizioni sul tavolo, oppure torna indietro.")
+	if alt.is_empty():
+		_corpo.add_child(_testo("[i]Nessuna opzione ancora disponibile: qui non succede altro.[/i]"))
+	else:
+		_avviso("Nessuna delle opzioni si applica: controlla le condizioni sul tavolo, oppure torna indietro.")
+	# senza uscite il Logbook resterebbe fermo: l'annotazione si può sempre chiudere
+	if tipo == MotoreLogbook.TIPO_AUTO:
+		_pulsante_fine()
 
 ## Domanda Sì/No mostrata nel corpo del Logbook. Restituisce true per Sì.
 func _domanda(q: String, si: String, no: String) -> bool:
